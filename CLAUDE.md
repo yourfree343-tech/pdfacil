@@ -61,6 +61,9 @@ Historial en `NOVEDADES.md`.
 - `fullcopy_page(i, i+1)` falla en la última página: usa `-1`.
 - **Hilos de Qt:** nunca crees ventanas o avisos fuera del hilo principal. Una señal de un QThread conectada a una
   función suelta se ejecuta en ese hilo (así se colgaba la 1.3.1): recibe el resultado en un QObject del hilo principal.
+- Actualizaciones: la comprobación va en un hilo de Python daemon y el resultado llega por una señal a un QObject
+  del hilo principal (`updater._Receiver`). Con un QThread, cerrar mientras buscaba hacía que Windows matara el
+  proceso con 0xC0000409 (arreglado en 1.4.3).
 - Las conexiones HTTPS van con `truststore` (certificados de Windows); con el `ssl` de Python fallaba la cadena de GitHub.
 - En Git Bash, los heredocs largos con comillas fallan a veces («unexpected EOF»): escribe el script en un
   archivo y ejecútalo.
