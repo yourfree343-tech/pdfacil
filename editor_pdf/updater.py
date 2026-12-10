@@ -12,7 +12,7 @@ import sys
 import tempfile
 import urllib.request
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from . import GITHUB_REPO, __version__
 
@@ -98,45 +98,43 @@ def can_self_update():
     return getattr(sys, "frozen", False)
 
 
-class CheckWorker(QObject):
-    """Comprueba en segundo plano para no bloquear la ventana."""
-    finished = Signal(object, str)  # info o None, error
-
-    def run(self):
-        try:
-            self.finished.emit(latest_release(), "")
-        except Exception as e:
-            self.finished.emit(None, str(e))
-
-
 class _Receiver(QObject):
     """Vive en el hilo de la ventana: así el resultado se procesa (y se muestran avisos) en el hilo principal.
 
-    Conectar la señal del hilo de trabajo a una función suelta la ejecutaría en ese hilo, y crear ventanas
-    fuera del hilo principal cuelga el programa.
+    La comprobación va en un hilo de Python «daemon»: si se cierra el programa mientras busca, el hilo muere con
+    él. (Con un QThread, cerrar en esos segundos hacía que Windows cortara el proceso con un error.)
     """
+    done = Signal(object, str)
 
-    def __init__(self, parent, callback, thread):
+    def __init__(self, parent, callback):
         super().__init__(parent)
-        self.callback, self.thread = callback, thread
+        self.callback = callback
+        self.done.connect(self.on_done, Qt.QueuedConnection)
 
     @Slot(object, str)
     def on_done(self, info, err):
-        self.thread.quit()
+        _pending.discard(self)
         self.callback(info, err)
         self.deleteLater()
 
 
+_pending = set()    # receptores sin ventana: se guardan aquí para que Python no los borre antes de tiempo
+
+
 def check_async(parent, callback):
-    th = QThread(parent)
-    w = CheckWorker()
-    w.moveToThread(th)
-    rec = _Receiver(parent, callback, th)
-    th.started.connect(w.run)
-    w.finished.connect(rec.on_done, Qt.QueuedConnection)
-    th.finished.connect(w.deleteLater)
-    th.finished.connect(th.deleteLater)
-    th._worker = w  # mantener las referencias
-    th._receiver = rec
-    th.start()
-    return th
+    import threading
+    rec = _Receiver(parent, callback)
+    _pending.add(rec)
+
+    def work():
+        try:
+            info, err = latest_release(), ""
+        except Exception as e:
+            info, err = None, str(e)
+        try:
+            rec.done.emit(info, err)
+        except RuntimeError:      # la ventana ya se cerró
+            pass
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    return t

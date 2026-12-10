@@ -1,5 +1,8 @@
 # Novedades
 
+## 1.4.3
+- Arreglado: si se cerraba el programa justo mientras buscaba actualizaciones (los primeros segundos), Windows podía cerrarlo con un error.
+
 ## 1.4.2
 - El aviso de «Actualización disponible» sale siempre delante; antes podía quedar detrás y parecía que el programa se había bloqueado.
 - Arreglados los botones cortados en ese aviso y en el de añadir archivos.
