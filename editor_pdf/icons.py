@@ -35,6 +35,11 @@ ICONS = {
     "sign": '<path d="M3 16.5c2.2-1.2 3.6-6 5-9.7.8-2 2.4-1.6 2 .5-.7 3.7-2.4 8.4-1.4 8.9 1 .4 2.4-3.1 3.5-3.1s.6 2.6 1.7 2.6 1.6-1.5 2.7-1.5c.8 0 1.4.8 2.5.8"/><path d="M3 21h18"/>',
     "whiteout": '<path d="M7.5 20.5 3.6 16.6a1.6 1.6 0 0 1 0-2.2L13.4 4.6a1.6 1.6 0 0 1 2.2 0l4.8 4.8a1.6 1.6 0 0 1 0 2.2l-8.9 8.9"/><path d="M7.5 20.5H20M8.6 9.4l6 6"/>',
     "digsign": '<path d="M12 3 4.5 6v5.5c0 4.7 3.2 8 7.5 9.5 4.3-1.5 7.5-4.8 7.5-9.5V6z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/>',
+    "stamp": '<path d="M9.5 3.5h5l-.8 6.5h3.8a2 2 0 0 1 2 2V15H4.5v-3a2 2 0 0 1 2-2h3.8z"/><path d="M5 18.5h14"/><path d="M6 21h12"/>',
+    "link": '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>',
+    "measure": '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10 8v4.5M13.5 8v3M17 8v4.5"/>',
+    "redact": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6.5 10h11v4h-11z" fill="currentColor"/>',
+    "bookmark": '<path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.5-6.5 4.5v-16a1 1 0 0 1 1-1z"/>',
     "panel_left": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     "panel_right": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
@@ -60,7 +65,7 @@ def pixmap(name, color, size=20):
     if key in _cache:
         return _cache[key]
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
-           f'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
+           f'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>').replace("currentColor", color)
     px = int(round(size * dpr))
     pm = QPixmap(px, px)
     pm.fill(Qt.transparent)

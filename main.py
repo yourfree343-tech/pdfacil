@@ -46,6 +46,25 @@ def main():
             lines.append(f"Actualizaciones: última publicada {info['version'] if info else 'ninguna'}")
         except Exception as e:
             lines.append(f"Actualizaciones: ERROR {e!r}")
+        try:
+            import pymupdf
+            from editor_pdf import pdftools
+            d = pymupdf.open()
+            pg = d.new_page()
+            pdftools.put_text(pg, (72, 100), "Cliente DNI 12345678Z ref. EXP-0001", 12, (0, 0, 0))
+            pdftools.header_footer(d, [0], {"fr": "Página {p} de {n}"})
+            found = pdftools.find_sensitive(d, [], ["dni"])
+            pdftools.redact(d, [(i, r) for i, r, _ in found])
+            t = d[0].get_text()
+            lines.append(f"Herramientas: pie={'Página 1 de 1' in t} guion={'EXP-0001' in t} "
+                         f"dni_oculto={'12345678Z' not in t}")
+        except Exception as e:
+            lines.append(f"Herramientas: ERROR {e!r}")
+        try:
+            from editor_pdf import speech
+            lines.append(f"Voz: {speech.voice_name() or 'ERROR ' + str(speech.error())}")
+        except Exception as e:
+            lines.append(f"Voz: ERROR {e!r}")
         from editor_pdf import __version__
         lines.insert(0, f"Versión {__version__}")
         with open(sys.argv[2], "w", encoding="utf-8") as f:

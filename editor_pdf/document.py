@@ -48,6 +48,45 @@ def free_fontname(page, name):
     return f"{name}{n}"
 
 
+_FIX_CHARS = {0x20: 0xA0, 0x2D: 0xAD}  # carácter correcto: el que MuPDF pone a veces en su lugar
+
+
+def fix_tounicode(doc, font_xref, fontfile):
+    """MuPDF, al incrustar Arial, Times, Courier…, apunta el espacio a U+00A0 y el guion a U+00AD en la
+    tabla ToUnicode (el mismo glifo sirve para los dos). Al copiar o buscar, el guion se perdía.
+    Se corrige la tabla para los glifos del espacio y del guion."""
+    try:
+        t = doc.xref_get_key(font_xref, "ToUnicode")
+        if t[0] != "xref":
+            return
+        n = int(t[1].split()[0])
+        cmap = doc.xref_stream(n).decode("latin-1")
+        font = fitz.Font(fontfile=fontfile)
+        new = cmap
+        for good, bad in _FIX_CHARS.items():
+            gid = font.has_glyph(good)
+            if not gid:
+                continue
+            for case in (f"{bad:04x}", f"{bad:04X}"):
+                for g in (f"{gid:04x}", f"{gid:04X}"):
+                    new = new.replace(f"<{g}> <{case}>", f"<{g}> <{good:04x}>")
+        if new != cmap:
+            doc.update_stream(n, new.encode("latin-1"))
+    except Exception:
+        pass
+
+
+def insert_text(page, point, text, **kw):
+    """page.insert_text que deja bien el texto al copiar y buscar (ver fix_tounicode)."""
+    ff = kw.get("fontfile")
+    before = {f[0] for f in page.get_fonts()} if ff else set()
+    page.insert_text(point, text, **kw)
+    if ff:
+        for f in page.get_fonts():
+            if f[0] not in before:
+                fix_tounicode(page.parent, f[0], ff)
+
+
 class PasswordNeeded(Exception):
     pass
 

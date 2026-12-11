@@ -8,12 +8,13 @@ from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDockWidget, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
-    QSpinBox, QStackedWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
+    QCheckBox, QSpinBox, QStackedWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from . import APP_NAME, __publisher__, __version__
 from . import settings_dialog as cfg
-from . import icons, ocr, theme
+from . import icons, ocr, pdftools, theme
+from .bookmarks import BookmarkPanel
 from .dialogs import (
     ColorButton, CompressDialog, DigitalSignDialog, ExportImagesDialog, PasswordDialog, SignatureDialog, SplitDialog,
 )
@@ -49,11 +50,18 @@ TOOLS = [
     (T.ARROW, "arrow", "Flecha", "Arrastra para dibujar una flecha.", "", "color width"),
     (T.LINE, "line", "Línea", "Arrastra para dibujar una línea.", "", "color width"),
     None,
+    (T.STAMP, "stamp", "Sello", "Haz clic donde quieras poner el sello (o arrastra un recuadro).", "S", "stamp"),
+    (T.LINK, "link", "Vínculo", "Arrastra un recuadro sobre la zona que quieras enlazar a una página o a una web.",
+     "K", ""),
+    (T.MEASURE, "measure", "Medir", "Arrastra entre dos puntos para medir la distancia (no se guarda).", "M", ""),
+    None,
     (T.IMAGE, "image", "Imagen", "Arrastra un recuadro (o haz clic) para poner una imagen.", "", ""),
     (T.SIGN, "sign", "Firma manuscrita", "Arrastra un recuadro (o haz clic) para poner tu firma.", "", ""),
     (T.DIGSIGN, "digsign", "Firma digital", "Arrastra un recuadro para firmar con tu certificado digital.", "", ""),
     None,
     (T.WHITEOUT, "whiteout", "Borrar zona", "Arrastra un recuadro: lo que haya dentro se borra para siempre.", "", ""),
+    (T.REDACT, "redact", "Ocultar datos", "Arrastra un recuadro: se tapa en negro y lo de debajo se borra para siempre.",
+     "", ""),
 ]
 SWATCHES = [("Rojo", (0.86, 0.15, 0.15)), ("Naranja", (0.95, 0.5, 0.1)), ("Verde", (0.13, 0.6, 0.3)),
             ("Azul", (0.15, 0.39, 0.92)), ("Morado", (0.52, 0.27, 0.82)), ("Negro", (0.1, 0.1, 0.12))]
@@ -129,6 +137,9 @@ class MainWindow(QMainWindow):
         self.view.currentPageChanged.connect(self._page_changed)
         self.view.zoomChanged.connect(self._zoom_changed)
         self.view.widgetClicked.connect(self._widget_clicked)
+        self.view.urlClicked.connect(self.open_url)
+        self.view.ask_link = self._ask_link
+        self.view.stamp_spec = self._stamp_spec
 
         self.stack = QStackedWidget()
         self.welcome_host = QWidget()
@@ -149,6 +160,20 @@ class MainWindow(QMainWindow):
         self.thumb_dock.setMinimumWidth(176)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.thumb_dock)
         self.resizeDocks([self.thumb_dock], [190], Qt.Horizontal)
+
+        self.bookmarks = BookmarkPanel()
+        self.bookmarks.current_page = lambda: self.view.current_page()
+        self.bookmarks.pageActivated.connect(self.view.goto_page)
+        self.bookmarks.tocChanged.connect(self.set_toc)
+        self.bm_dock = QDockWidget("Marcadores", self)
+        self.bm_dock.setObjectName("marcadores")
+        self.bm_dock.setWidget(self.bookmarks)
+        self.bm_dock.setFeatures(QDockWidget.DockWidgetClosable)
+        self.bm_dock.setMinimumWidth(176)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.bm_dock)
+        self.tabifyDockWidget(self.thumb_dock, self.bm_dock)
+        self.thumb_dock.raise_()
+        self.bm_dock.hide()
 
         self.forms = FormPanel()
         self.forms.applyRequested.connect(self.apply_forms)
@@ -359,8 +384,14 @@ class MainWindow(QMainWindow):
         self.a_print = self._act("Imprimir…", self.print_doc, QKeySequence.Print, icon="print")
         m.addAction(self.a_print)
         m.addSeparator()
+        m.addAction(self._act("Propiedades del documento…", self.properties, "Ctrl+D"))
+        m.addAction(self._act("Archivos adjuntos…", self.attachments))
+        m.addAction(self._act("Comparar con otro PDF…", self.compare_files))
+        m.addSeparator()
         m.addAction(self._act("Proteger con contraseña…", self.protect))
         m.addAction(self._act("Quitar contraseña", self.unprotect))
+        m.addAction(self._act("Ocultar datos (buscar y tapar)…", self.redact_search))
+        m.addAction(self._act("Quitar información oculta…", self.sanitize))
         m.addSeparator()
         m.addAction(self._act("Firmar digitalmente (sin recuadro visible)…", lambda: self.digital_sign(None, None),
                               icon="digsign"))
@@ -417,8 +448,17 @@ class MainWindow(QMainWindow):
         fa = self.form_dock.toggleViewAction()
         fa.setText("Panel de formulario")
         self._ic(fa, "panel_right")
+        ba = self.bm_dock.toggleViewAction()
+        ba.setText("Panel de marcadores")
+        self._ic(ba, "bookmark")
         m.addAction(ta)
+        m.addAction(ba)
         m.addAction(fa)
+        m.addSeparator()
+        rm = m.addMenu("Leer en voz alta")
+        rm.addAction(self._act("Leer esta página", lambda: self.read_aloud(False), "Ctrl+Shift+V"))
+        rm.addAction(self._act("Leer hasta el final del documento", lambda: self.read_aloud(True), "Ctrl+Shift+B"))
+        rm.addAction(self._act("Detener la lectura", self.stop_reading, "Ctrl+Shift+E"))
         m.addSeparator()
         tm = m.addMenu("Tema")
         tg = QActionGroup(self)
@@ -441,6 +481,11 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self._act("Extraer páginas a un PDF nuevo…", lambda: self.page_action("extract")))
         m.addAction(self._act("Dividir PDF…", self.split))
+        m.addSeparator()
+        m.addAction(self._act("Marca de agua…", self.add_watermark))
+        m.addAction(self._act("Encabezado, pie y numeración…", self.add_header_footer))
+        m.addAction(self._act("Recortar páginas…", self.crop_pages))
+        m.addAction(self._act("Color de fondo…", self.page_background))
         m.addSeparator()
         m.addAction(QAction("Consejo: selecciona varias miniaturas con Ctrl o Mayús y arrástralas para reordenar.",
                             self, enabled=False))
@@ -532,6 +577,7 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.search_info)
         tb.addSeparator()
         tb.addAction(ta)
+        tb.addAction(ba)
         tb.addAction(fa)
         self.theme_btn = QToolButton()
         self.theme_btn.setToolTip("Cambiar entre tema claro y oscuro")
@@ -618,6 +664,25 @@ class MainWindow(QMainWindow):
         self.font_spin.valueChanged.connect(self._style_changed)
         fl.addWidget(self.font_spin)
         self.opt_font = pb.addWidget(fw)
+        # sello
+        sw = QWidget()
+        sl = QHBoxLayout(sw)
+        sl.setContentsMargins(14, 0, 0, 0)
+        lab = QLabel("Sello")
+        lab.setObjectName("muted")
+        sl.addWidget(lab)
+        self.stamp_box = QComboBox()
+        for text, col in pdftools.STAMPS:
+            self.stamp_box.addItem(text, (text, tuple(col)))
+        self.stamp_box.addItem("Personalizado…", None)
+        last = self.settings.value("stamp/last", "")
+        if last and self.stamp_box.findText(last) >= 0:
+            self.stamp_box.setCurrentIndex(self.stamp_box.findText(last))
+        sl.addWidget(self.stamp_box)
+        self.stamp_date = QCheckBox("Con fecha")
+        self.stamp_date.setChecked(self.settings.value("stamp/date", "true") in (True, "true"))
+        sl.addWidget(self.stamp_date)
+        self.opt_stamp = pb.addWidget(sw)
         self._pick_color(self.view.color)
 
         # ---- barra lateral de herramientas
@@ -664,6 +729,7 @@ class MainWindow(QMainWindow):
         self.opt_color.setVisible("color" in opts)
         self.opt_width.setVisible("width" in opts)
         self.opt_font.setVisible("font" in opts)
+        self.opt_stamp.setVisible("stamp" in opts)
 
     def _pick_color(self, rgb):
         self.color_btn.set_color(rgb)
@@ -749,6 +815,12 @@ class MainWindow(QMainWindow):
         self.thumbs.set_document(pdf)
         self.forms.set_document(pdf)
         self.form_dock.setVisible(self.forms.count() > 0)
+        self._refresh_bookmarks()
+        if pdf and self.bookmarks.count() and not self.bm_dock.isVisible():
+            self.bm_dock.show()
+            self.bm_dock.raise_()
+        elif not pdf:
+            self.bm_dock.hide()
         self.search_info.setText("")
         self._search_dirty = True
         self._update_ui()
@@ -777,6 +849,8 @@ class MainWindow(QMainWindow):
         self.thumbs.refresh(pages)
         if self.forms.count() or pages is None:
             self.forms.rebuild()
+        if pages is None:
+            self._refresh_bookmarks()
         self._search_dirty = True
         self._update_ui()
 
@@ -946,6 +1020,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         if self.maybe_save():
+            self.stop_reading()
             e.accept()
         else:
             e.ignore()
@@ -1064,6 +1139,245 @@ class MainWindow(QMainWindow):
             out = self.pdf.extract(g)
             out.save(os.path.join(folder, f"{base}_parte{k:02d}.pdf"), garbage=3, deflate=True)
         QMessageBox.information(self, APP, f"Creados {len(groups)} archivos en:\n{folder}")
+
+    # ================================================================ marcadores
+    def _refresh_bookmarks(self):
+        if self.pdf is None:
+            self.bookmarks.set_toc([], 0)
+            return
+        try:
+            toc = self.pdf.doc.get_toc(simple=False)
+        except Exception:
+            toc = []
+        self.bookmarks.set_toc(toc, self.pdf.doc.page_count)
+
+    def set_toc(self, toc):
+        if not self.pdf:
+            return
+        try:
+            with self.pdf.change():
+                self.pdf.doc.set_toc(toc)
+        except Exception as e:
+            QMessageBox.warning(self, APP, f"No se pudieron guardar los marcadores:\n{e}")
+            self._refresh_bookmarks()
+        self._update_ui()
+
+    # ================================================================ vínculos y sellos
+    def _ask_link(self, page):
+        from .tool_dialogs import LinkDialog
+        d = LinkDialog(self, self.pdf.doc.page_count, page)
+        return d.value() if d.exec() == QDialog.Accepted else None
+
+    def open_url(self, url):
+        low = url.lower()
+        if not (low.startswith("http://") or low.startswith("https://") or low.startswith("mailto:")):
+            QMessageBox.warning(self, APP, f"Por seguridad no se abren vínculos de este tipo:\n{url}")
+            return
+        if QMessageBox.question(self, APP, f"¿Abrir esta dirección en el navegador?\n\n{url}") == QMessageBox.Yes:
+            import webbrowser
+            webbrowser.open(url)
+
+    def _stamp_spec(self):
+        data = self.stamp_box.currentData()
+        if data is None:
+            text, ok = QInputDialog.getText(self, "Sello personalizado", "Texto del sello:",
+                                            text=self.settings.value("stamp/custom", ""))
+            if not ok or not text.strip():
+                return None
+            text = text.strip().upper()
+            self.settings.setValue("stamp/custom", text)
+            data = (text, tuple(self.view.color))
+        text, color = data
+        self.settings.setValue("stamp/last", self.stamp_box.currentText())
+        self.settings.setValue("stamp/date", self.stamp_date.isChecked())
+        import datetime
+        sub = datetime.date.today().strftime("%d/%m/%Y") if self.stamp_date.isChecked() else ""
+        return text, color, sub
+
+    # ================================================================ herramientas de documento
+    def _last_opts(self, key):
+        import json
+        try:
+            return json.loads(self.settings.value(f"tools/{key}", "{}") or "{}")
+        except Exception:
+            return {}
+
+    def _save_opts(self, key, vals):
+        import json
+        self.settings.setValue(f"tools/{key}", json.dumps(vals))
+
+    def _doc_op(self, fn, msg, pages=None):
+        """Ejecuta fn dentro del deshacer, con cursor de espera y aviso de error."""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            with self.pdf.change():
+                fn()
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, APP, f"No se pudo completar:\n{e}")
+            self.doc_changed(None)
+            return False
+        QApplication.restoreOverrideCursor()
+        self.doc_changed(pages)
+        if msg:
+            self.statusBar().showMessage(msg, 6000)
+        return True
+
+    def add_watermark(self):
+        from .tool_dialogs import WatermarkDialog
+        d = WatermarkDialog(self, self.pdf.doc.page_count, self.target_pages(), self._last_opts("watermark"))
+        if d.exec() != QDialog.Accepted:
+            return
+        v = d.values()
+        self._save_opts("watermark", v)
+        pages = d.result_pages
+        if v["mode"] == "text":
+            fn = lambda: pdftools.watermark(self.pdf.doc, pages, text=v["text"], size=v["size"], color=tuple(v["color"]),
+                                            opacity=v["opacity"] / 100, angle=v["angle"], behind=v["behind"])
+        else:
+            fn = lambda: pdftools.watermark(self.pdf.doc, pages, image=v["image"], opacity=v["opacity"] / 100,
+                                            behind=v["behind"], scale=v["scale"] / 100)
+        self.pdf.fonts_added = True
+        self._doc_op(fn, f"Marca de agua puesta en {len(pages)} páginas.", pages)
+
+    def add_header_footer(self):
+        from .tool_dialogs import HeaderFooterDialog
+        d = HeaderFooterDialog(self, self.pdf.doc.page_count, self.target_pages(), self.pdf.name,
+                               self._last_opts("headerfooter"))
+        if d.exec() != QDialog.Accepted:
+            return
+        v = d.values()
+        self._save_opts("headerfooter", v)
+        pages = d.result_pages
+        self.pdf.fonts_added = True
+        self._doc_op(lambda: pdftools.header_footer(
+            self.pdf.doc, pages, v["boxes"], size=v["size"], color=tuple(v["color"]), margin_mm=v["margin"],
+            first_number=v["first"], bates_prefix=v["prefix"], bates_start=v["bstart"], bates_digits=v["digits"],
+            bates_suffix=v["suffix"], file_name=self.pdf.name), f"Añadido en {len(pages)} páginas.", pages)
+
+    def crop_pages(self):
+        from .tool_dialogs import CropDialog
+        d = CropDialog(self, self.pdf.doc.page_count, self.target_pages())
+        if d.exec() != QDialog.Accepted:
+            return
+        pages, mode = d.result_pages, d.mode()
+        if mode == "reset":
+            self._doc_op(lambda: pdftools.uncrop(self.pdf.doc, pages), "Recorte quitado.")
+        elif mode == "auto":
+            self._doc_op(lambda: pdftools.crop(self.pdf.doc, pages, auto=True), "Márgenes en blanco recortados.")
+        else:
+            m = d.margins()
+            self._doc_op(lambda: pdftools.crop(self.pdf.doc, pages, m), f"Recortadas {len(pages)} páginas.")
+
+    def page_background(self):
+        from PySide6.QtWidgets import QColorDialog
+        q = QColorDialog.getColor(QColor(255, 250, 230), self, "Color de fondo de las páginas")
+        if not q.isValid():
+            return
+        pages = self.target_pages()
+        if len(pages) == 1 and self.pdf.doc.page_count > 1:
+            r = QMessageBox.question(self, APP, "¿Poner el fondo en todas las páginas?\n\n(«No» lo pone solo en esta.)",
+                                     QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+            if r == QMessageBox.Cancel:
+                return
+            if r == QMessageBox.Yes:
+                pages = list(range(self.pdf.doc.page_count))
+        col = (q.redF(), q.greenF(), q.blueF())
+        self._doc_op(lambda: pdftools.background(self.pdf.doc, pages, col), "Fondo aplicado.", pages)
+
+    def redact_search(self):
+        from .tool_dialogs import RedactDialog
+        d = RedactDialog(self, self.pdf.doc)
+        if d.exec() != QDialog.Accepted:
+            return
+        items = d.items()
+        n = sum(len(r) for _, r in items)
+        label = d.label.text().strip()
+        if self._doc_op(lambda: pdftools.redact(self.pdf.doc, items, label=label), None, sorted({i for i, _ in items})):
+            QMessageBox.information(self, APP, f"Se han ocultado {n} zonas. El texto de debajo ya no está en el PDF.\n\n"
+                                               "Guarda el documento para conservar el cambio.")
+
+    def sanitize(self):
+        from .tool_dialogs import SanitizeDialog
+        d = SanitizeDialog(self)
+        if d.exec() != QDialog.Accepted:
+            return
+        done = {}
+        if self._doc_op(lambda: done.setdefault("v", pdftools.sanitize(self.pdf.doc, **d.values())), None):
+            items = done.get("v") or []
+            QMessageBox.information(self, APP, ("Se ha quitado:\n• " + "\n• ".join(items) if items else
+                                                "No había nada que quitar.") + "\n\nGuarda el documento para conservarlo.")
+
+    def properties(self):
+        from .tool_dialogs import PropertiesDialog
+        d = PropertiesDialog(self, self.pdf.doc, self.pdf.path)
+        if d.exec() != QDialog.Accepted:
+            return
+        vals = d.values()
+        meta = dict(self.pdf.doc.metadata or {})
+        if all((meta.get(k) or "") == v for k, v in vals.items()):
+            return
+        meta.update(vals)
+        self._doc_op(lambda: self.pdf.doc.set_metadata({k: v for k, v in meta.items() if k in (
+            "title", "author", "subject", "keywords", "creator", "producer", "creationDate", "modDate")}),
+            "Propiedades actualizadas.", [])
+
+    def attachments(self):
+        from .tool_dialogs import AttachmentsDialog
+
+        def change(fn):
+            self._doc_op(lambda: fn(self.pdf.doc), None, [])
+        AttachmentsDialog(self, lambda: self.pdf.doc, change, self._last_dir()).exec()
+
+    def compare_files(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Comparar con…", self._last_dir(), "PDF (*.pdf)")
+        if not path:
+            return
+        other, _ = self.load_file(path)
+        if other is None:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            out, st = pdftools.compare(self.pdf.doc, other, os.path.splitext(self.pdf.name)[0],
+                                       os.path.splitext(os.path.basename(path))[0])
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, APP, f"No se pudo comparar:\n{e}")
+            return
+        QApplication.restoreOverrideCursor()
+        if not st["pages"]:
+            QMessageBox.information(self, APP, "No hay diferencias de texto entre los dos documentos.")
+            return
+        pages = ", ".join(map(str, st["pages"][:20])) + ("…" if len(st["pages"]) > 20 else "")
+        if QMessageBox.question(self, APP, f"Diferencias encontradas en las páginas: {pages}\n"
+                                f"Palabras quitadas: {st['removed']} · añadidas: {st['added']}\n\n"
+                                "¿Abrir la comparación lado a lado? (en rojo lo quitado, en verde lo añadido)") \
+                != QMessageBox.Yes:
+            return
+        if not self.maybe_save():
+            return
+        pdf = PdfDoc(out)
+        pdf.dirty = True
+        self.set_pdf(pdf)
+
+    # ================================================================ leer en voz alta
+    def read_aloud(self, to_end):
+        from . import speech
+        if speech.get() is None:
+            QMessageBox.warning(self, APP, "No se pueden usar las voces de Windows:\n" + (speech.error() or ""))
+            return
+        cur = self.view.current_page()
+        pages = range(cur, self.pdf.doc.page_count) if to_end else [cur]
+        text = "\n".join(self.pdf.doc[i].get_text() for i in pages).strip()
+        if not text:
+            QMessageBox.information(self, APP, "No hay texto que leer. Si es un escaneo, pasa antes el OCR.")
+            return
+        speech.speak(text)
+        self.statusBar().showMessage(f"Leyendo con la voz {speech.voice_name()}… (Ctrl+Mayús+E para detener)", 8000)
+
+    def stop_reading(self):
+        from . import speech
+        speech.stop()
 
     # ================================================================ formularios
     def apply_forms(self):

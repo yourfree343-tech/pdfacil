@@ -20,6 +20,9 @@ El programa busca actualizaciones al iniciarse y, si hay una versión nueva, ofr
 - **Páginas:** girar, eliminar, duplicar, insertar, reordenar arrastrando, extraer, dividir y combinar.
 - **Anotar:** resaltar, subrayar, tachar, texto, notas, dibujo, formas, imágenes y firma manuscrita.
 - **Editar texto** del propio PDF y **borrar zonas** para siempre.
+- **Marcadores**, **vínculos**, **sellos**, **marca de agua**, **encabezado, pie y numeración Bates**, **recortar** y **medir**.
+- **Ocultar datos** (DNI, correos, teléfonos, IBAN…) y **quitar información oculta** antes de enviar un PDF.
+- **Comparar** dos PDF, **adjuntos**, **propiedades** y **leer en voz alta**.
 - **Formularios:** rellenar los campos.
 - **Firma digital** con certificado (FNMT, DNIe) desde el almacén de Windows, con sello de tiempo
   y validación a largo plazo, y verificación de firmas.
@@ -45,7 +48,7 @@ py -3.11 -m venv .venv
 
 - Compilar el programa y el instalador: `.venv\Scripts\python build.py`. Necesita Inno Setup 6
   (`winget install JRSoftware.InnoSetup`).
-- Pruebas: `tests\prueba_auto.py`, `tests\prueba_ortografia.py`, `tests\prueba_actualizacion.py`, `tests\capturas_dialogos.py`.
+- Pruebas: `tests\prueba_auto.py`, `tests\prueba_herramientas.py`, `tests\prueba_ortografia.py`, `tests\prueba_actualizacion.py`, `tests\capturas_dialogos.py`.
 - Imágenes (icono, instalador, GitHub): `tools\generar_imagenes.py` (lo llama `build.py`). PDF de ejemplo: `tools\demo_pdf.py`.
 
 ### Publicar una versión nueva

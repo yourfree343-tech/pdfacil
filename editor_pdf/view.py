@@ -9,8 +9,9 @@ from PySide6.QtWidgets import (
     QGraphicsView, QInputDialog, QMessageBox,
 )
 
+from . import pdftools
 from .dialogs import TextDialog
-from .document import IMAGE_FILTER, free_fontname, pick_font
+from .document import IMAGE_FILTER, free_fontname, insert_text, pick_font
 
 GAP = 26
 
@@ -34,10 +35,15 @@ class T:
     SIGN = "sign"
     WHITEOUT = "whiteout"
     DIGSIGN = "digsign"
+    REDACT = "redact"
+    LINK = "link"
+    STAMP = "stamp"
+    MEASURE = "measure"
 
 
-RECT_TOOLS = {T.TEXTSEL, T.HIGHLIGHT, T.UNDERLINE, T.STRIKE, T.RECT, T.ELLIPSE, T.IMAGE, T.SIGN, T.WHITEOUT, T.DIGSIGN}
-LINE_TOOLS = {T.ARROW, T.LINE}
+RECT_TOOLS = {T.TEXTSEL, T.HIGHLIGHT, T.UNDERLINE, T.STRIKE, T.RECT, T.ELLIPSE, T.IMAGE, T.SIGN, T.WHITEOUT, T.DIGSIGN,
+              T.REDACT, T.LINK, T.STAMP}
+LINE_TOOLS = {T.ARROW, T.LINE, T.MEASURE}
 HIGHLIGHT_COLOR = (1.0, 0.9, 0.2)
 TEXT_MARKUP = {fitz.PDF_ANNOT_HIGHLIGHT, fitz.PDF_ANNOT_UNDERLINE, fitz.PDF_ANNOT_STRIKE_OUT, fitz.PDF_ANNOT_SQUIGGLY}
 
@@ -100,6 +106,7 @@ class PageView(QGraphicsView):
     message = Signal(str)
     widgetClicked = Signal(int, int)  # página, xref
     selectionChanged = Signal(bool)
+    urlClicked = Signal(str)          # vínculo web pulsado con la mano
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -120,6 +127,10 @@ class PageView(QGraphicsView):
         self.fontsize = 12.0
         self.get_signature = None     # callback -> ruta PNG o None
         self.on_digital_sign = None   # callback(página, rect) para la firma con certificado
+        self.ask_link = None          # callback(página) -> dict de vínculo o None
+        self.stamp_spec = None        # callback() -> (texto, color, subtítulo) o None
+        self._links = {}              # página -> get_links() (caché para pasar el ratón)
+        self._hand_press = None
         self.drag = None
         self.preview = None
         self.temp_items = []
@@ -130,6 +141,7 @@ class PageView(QGraphicsView):
         self.sel_item = None
         self._last_page = -1
         self._whiteout_warned = False
+        self._redact_warned = False
         self._timer = QTimer(self, singleShot=True, interval=40)
         self._timer.timeout.connect(self.render_visible)
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
@@ -170,6 +182,7 @@ class PageView(QGraphicsView):
         self.sel_item = None
         self.temp_items = []
         self.result_items = []
+        self._links = {}
         self.scn.clear()
         self.items = []
         if not self.pdf:
@@ -218,6 +231,7 @@ class PageView(QGraphicsView):
         for i in pages:
             if 0 <= i < n:
                 self.items[i].rendered = False
+                self._links.pop(i, None)
         self._draw_selection()
         self.render_visible()
 
@@ -358,7 +372,38 @@ class PageView(QGraphicsView):
                 self.scn.removeItem(it)
         self.temp_items = []
 
+    def _link_at(self, sp):
+        """Vínculo bajo el punto de la escena: (página, dict de get_links) o None."""
+        i = self.page_at(sp)
+        if i is None or not self.pdf:
+            return None
+        if i not in self._links:
+            try:
+                self._links[i] = self.pdf.doc[i].get_links()
+            except Exception:
+                self._links[i] = []
+        if not self._links[i]:
+            return None
+        page = self.pdf.doc[i]
+        vis = self.to_page(i, sp) * page.rotation_matrix   # get_links usa coordenadas de pantalla
+        for ln in self._links[i]:
+            if fitz.Rect(ln["from"]).contains(vis) and ln.get("kind") in (fitz.LINK_GOTO, fitz.LINK_URI,
+                                                                         fitz.LINK_NAMED):
+                return i, ln
+        return None
+
+    def follow_link(self, ln):
+        kind = ln.get("kind")
+        if kind == fitz.LINK_URI and ln.get("uri"):
+            self.urlClicked.emit(ln["uri"])
+        elif kind in (fitz.LINK_GOTO, fitz.LINK_NAMED):
+            page = ln.get("page", -1)
+            if isinstance(page, int) and 0 <= page < len(self.items):
+                self.goto_page(page)
+
     def mousePressEvent(self, e):
+        if self.pdf is not None and e.button() == Qt.LeftButton and self.tool == T.HAND:
+            self._hand_press = e.position().toPoint()
         if self.pdf is None or e.button() != Qt.LeftButton or self.tool == T.HAND:
             return super().mousePressEvent(e)
         self.setFocus()
@@ -395,11 +440,16 @@ class PageView(QGraphicsView):
                 pen, brush = QPen(Qt.NoPen), QBrush(QColor(255, 220, 0, 70) if t == T.HIGHLIGHT else QColor(0, 120, 215, 50))
             elif t == T.WHITEOUT:
                 pen, brush = QPen(QColor("#c00"), 1, Qt.DashLine), QBrush(QColor(255, 255, 255, 200))
+            elif t == T.REDACT:
+                pen, brush = QPen(QColor("#c00"), 1, Qt.DashLine), QBrush(QColor(0, 0, 0, 150))
+            elif t == T.LINK:
+                pen, brush = QPen(QColor(0, 110, 220), 1.5, Qt.DashLine), QBrush(QColor(0, 110, 220, 30))
             else:
                 pen, brush = self._pen(t not in (T.RECT, T.ELLIPSE)), QBrush(Qt.NoBrush)
             self.preview = self.scn.addRect(QRectF(sp, sp), pen, brush)
         elif t in LINE_TOOLS:
-            self.preview = self.scn.addLine(sp.x(), sp.y(), sp.x(), sp.y(), self._pen())
+            pen = self._pen(color=(0.0, 0.45, 0.85), width=2) if t == T.MEASURE else self._pen()
+            self.preview = self.scn.addLine(sp.x(), sp.y(), sp.x(), sp.y(), pen)
         if self.preview is not None:
             self.preview.setZValue(20)
         e.accept()
@@ -407,6 +457,16 @@ class PageView(QGraphicsView):
     def mouseMoveEvent(self, e):
         d = self.drag
         if not d:
+            if self.tool == T.HAND and self.pdf is not None and not (e.buttons() & Qt.LeftButton):
+                hit = self._link_at(self.mapToScene(e.position().toPoint()))
+                if hit:
+                    self.viewport().setCursor(Qt.PointingHandCursor)
+                    ln = hit[1]
+                    self.setToolTip(ln.get("uri") or (f"Ir a la página {ln.get('page', 0) + 1}"
+                                                      if isinstance(ln.get("page"), int) else ""))
+                else:
+                    self.viewport().unsetCursor()
+                    self.setToolTip("")
             return super().mouseMoveEvent(e)
         sp = self.mapToScene(e.position().toPoint())
         if (sp - d["sp"]).manhattanLength() > 3:
@@ -425,6 +485,15 @@ class PageView(QGraphicsView):
 
     def mouseReleaseEvent(self, e):
         d = self.drag
+        if not d and self.tool == T.HAND and e.button() == Qt.LeftButton and self._hand_press is not None:
+            moved = (e.position().toPoint() - self._hand_press).manhattanLength() > 4
+            self._hand_press = None
+            super().mouseReleaseEvent(e)
+            if not moved:
+                hit = self._link_at(self.mapToScene(e.position().toPoint()))
+                if hit:
+                    self.follow_link(hit[1])
+            return
         if not d or e.button() != Qt.LeftButton:
             return super().mouseReleaseEvent(e)
         self.drag = None
@@ -446,6 +515,9 @@ class PageView(QGraphicsView):
                 rect.normalize()
                 rect &= self._unrotated_rect(self.pdf.doc[i])
                 self._rect_tool(t, i, rect, d["moved"], d["p"])
+            elif t == T.MEASURE:
+                if d["moved"]:
+                    self._measure(i, d["sp"], sp, d["p"], p2)
             elif t in LINE_TOOLS:
                 if d["moved"]:
                     self._add_line(i, d["p"], p2, t == T.ARROW)
@@ -562,6 +634,49 @@ class PageView(QGraphicsView):
                 pg.add_redact_annot(rect, fill=(1, 1, 1))
                 pg.apply_redactions()
             self._commit([i], fn)
+        elif t == T.REDACT:
+            if not moved or rect.width < 2 or rect.height < 2:
+                return
+            if not self._redact_warned:
+                r = QMessageBox.question(
+                    self, "Ocultar datos",
+                    "La zona se tapará con un recuadro negro y lo que hay debajo (texto e imágenes) se borrará "
+                    "del PDF para siempre.\n\nSe puede deshacer con Ctrl+Z mientras no cierres el archivo. ¿Seguir?")
+                if r != QMessageBox.Yes:
+                    return
+                self._redact_warned = True
+            self._commit([i], lambda: pdftools.redact(self.pdf.doc, [(i, [rect])]))
+            self.message.emit("Zona ocultada.")
+        elif t == T.LINK:
+            if not moved or rect.width < 4 or rect.height < 4:
+                self.message.emit("Arrastra un recuadro sobre el texto o la zona que quieras convertir en vínculo.")
+                return
+            res = self.ask_link(i) if self.ask_link else None
+            if not res:
+                return
+            link = dict(res, **{"from": rect})
+            if link["kind"] == fitz.LINK_GOTO:
+                link["to"] = fitz.Point(0, 0)
+
+            def fn():
+                # get_links() no ve el vínculo hasta que se suelta la página: no guardes referencias a ella
+                self.pdf.doc[i].insert_link(link)
+            self._commit([i], fn)
+            self.message.emit("Vínculo creado. Con la herramienta Mano, haz clic en él para probarlo.")
+        elif t == T.STAMP:
+            spec = self.stamp_spec() if self.stamp_spec else None
+            if not spec:
+                return
+            page = self.pdf.doc[i]
+            png, w, h = pdftools.stamp_png(*spec, rotate=page.rotation)
+            if not moved or rect.width < 12 or rect.height < 8:
+                # w, h ya vienen girados como la página: 170 pt de ancho tal como se ve
+                k = 170.0 / (w if page.rotation in (0, 180) else h)
+                rect = fitz.Rect(click.x - w * k / 2, click.y - h * k / 2, click.x + w * k / 2, click.y + h * k / 2)
+
+            def fn():
+                pdftools.add_stamp(self.pdf.doc[i], rect, png)
+            self._commit([i], fn)
         elif t == T.DIGSIGN:
             if not moved or rect.width < 30 or rect.height < 15:
                 rect = fitz.Rect(click.x - 100, click.y - 32, click.x + 100, click.y + 32)
@@ -587,6 +702,31 @@ class PageView(QGraphicsView):
                 pg = self.pdf.doc[i]
                 pg.insert_image(rect, filename=path, keep_proportion=True, rotate=(-pg.rotation) % 360)
             self._commit([i], fn)
+
+    def _measure(self, i, sp1, sp2, p1, p2):
+        """Muestra la distancia entre dos puntos (no se guarda en el PDF)."""
+        dist = math.hypot(p2.x - p1.x, p2.y - p1.y)
+        mm = dist * 25.4 / 72
+        txt = f"{mm / 10:.2f} cm" if mm >= 100 else f"{mm:.1f} mm"
+        pen = QPen(QColor(0, 115, 217), 2)
+        pen.setCosmetic(True)
+        line = self.scn.addLine(sp1.x(), sp1.y(), sp2.x(), sp2.y(), pen)
+        line.setZValue(16)
+        label = self.scn.addSimpleText(txt)
+        label.setBrush(QColor(0, 90, 180))
+        f = label.font()
+        f.setBold(True)
+        label.setFont(f)
+        mid = (sp1 + sp2) / 2
+        br = label.boundingRect()
+        bg = self.scn.addRect(QRectF(mid.x() - br.width() / 2 - 4, mid.y() - br.height() - 8, br.width() + 8,
+                                     br.height() + 4), QPen(QColor(0, 115, 217)), QBrush(QColor(255, 255, 255, 235)))
+        bg.setZValue(16)
+        label.setPos(mid.x() - br.width() / 2, mid.y() - br.height() - 6)
+        label.setZValue(17)
+        self.temp_items += [line, bg, label]
+        self.message.emit(f"Distancia: {txt} ({dist:.1f} pt). Esc para borrar la medida.")
+        self.last_measure = mm
 
     def _add_ink(self, i, pts):
         stroke = [(p.x, p.y) for p in pts]
@@ -693,7 +833,7 @@ class PageView(QGraphicsView):
                 self.pdf.fonts_added = True
             if abs(angle) > 0.5:
                 kw["morph"] = (origin, fitz.Matrix(-angle))
-            pg.insert_text(origin, res["text"], **kw)
+            insert_text(pg, origin, res["text"], **kw)
         self._commit([i], fn)
         self.message.emit("Texto modificado.")
 
@@ -750,7 +890,7 @@ class PageView(QGraphicsView):
             origin = fitz.Point(x, base)
             if max_w and width > max_w:  # si no cabe, se estrecha un poco (como mucho un 25 %)
                 kw["morph"] = (origin, fitz.Matrix(max(max_w / width, 0.75), 1))
-            pg.insert_text(origin, text, **kw)
+            insert_text(pg, origin, text, **kw)
 
         def fn():
             pg = self.pdf.doc[i]

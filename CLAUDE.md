@@ -13,6 +13,9 @@ Toda la interfaz y los mensajes van en español.
 - Pruebas (sin pantalla, `QT_QPA_PLATFORM=offscreen`; usa `PYTHONIOENCODING=utf-8` para ver la salida):
   - `tests\prueba_auto.py <carpeta>`: anotaciones, editar texto, formularios, páginas, deshacer, OCR,
     guardar, comprimir y contraseña. Debe terminar con `TODO OK`.
+  - `tests\prueba_herramientas.py <carpeta>`: lo de la 1.5 (marcadores, marca de agua, pie y Bates, ocultar datos,
+    limpieza, recortar, fondo, sellos, vínculos, medir, propiedades, adjuntos, comparar). Usa un .ini temporal para
+    no tocar los ajustes reales. Debe terminar con `TODO OK`.
   - `tests\prueba_ortografia.py <carpeta>`: revisión y corrección ortográfica.
   - `tests\prueba_actualizacion.py`: botón «Buscar actualizaciones» contra GitHub; los avisos deben salir en el hilo principal.
   - `tests\prueba_firma.py <muestra.pdf> <carpeta>`: firma desde la interfaz con el certificado real de
@@ -32,6 +35,9 @@ Historial en `NOVEDADES.md`.
 - `view.py`: `PageView`, el visor continuo, con todas las herramientas (`T.*`) y `replace_word`.
 - `main_window.py`: menús, barras, abrir y guardar, páginas, OCR, conversión, firma digital y verificación.
 - `thumbs.py` (miniaturas), `forms.py` (formularios), `dialogs.py`, `icon.py`.
+- `pdftools.py`: operaciones sin interfaz (marca de agua, encabezado y pie, Bates, ocultar datos, limpieza, recortar,
+  fondo, sellos, comparar, propiedades). `put_text` escribe en coordenadas de pantalla (sirve en páginas giradas).
+- `tool_dialogs.py` (sus diálogos), `bookmarks.py` (panel de marcadores) y `speech.py` (voz de Windows, SAPI por COM).
 - `ocr.py`: OCR de Windows (winrt) que añade una capa de texto invisible.
 - `wincert.py`: certificados del almacén de Windows y firma con CNG (ctypes). La clave no sale de Windows.
 - `signing.py`: firma PAdES (pyHanko) y verificación.
@@ -59,6 +65,13 @@ Historial en `NOVEDADES.md`.
   se vuelve a insertar texto con ese mismo `fontname`, PyMuPDF reutiliza la fuente recortada. Usa siempre
   `free_fontname(page, nombre)` al insertar texto con `fontfile`.
 - `fullcopy_page(i, i+1)` falla en la última página: usa `-1`.
+- **Guiones perdidos al copiar:** al incrustar Arial (y Times, Courier…) MuPDF apunta el espacio a U+00A0 y el guion a
+  U+00AD en la tabla ToUnicode. Inserta siempre texto con `document.insert_text(page, …)`, que lo corrige
+  (`fix_tounicode`); el OCR también lo corrige. Los PDF editados con versiones anteriores siguen igual.
+- **Vínculos:** `insert_link` usa coordenadas sin girar y `get_links` las devuelve como se ven (giradas). Un vínculo
+  nuevo no aparece en `get_links()` mientras quede alguna referencia viva a esa página (`reload_page` falla si hay
+  varias): no guardes objetos Page. Un vínculo de página necesita `to`.
+- `add_stamp_annot` admite una imagen PNG (los sellos propios); se gira la imagen según la página.
 - **Hilos de Qt:** nunca crees ventanas o avisos fuera del hilo principal. Una señal de un QThread conectada a una
   función suelta se ejecuta en ese hilo (así se colgaba la 1.3.1): recibe el resultado en un QObject del hilo principal.
 - Actualizaciones: la comprobación va en un hilo de Python daemon y el resultado llega por una señal a un QObject

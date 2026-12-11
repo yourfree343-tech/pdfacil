@@ -1,5 +1,21 @@
 # Novedades
 
+## 1.5.0
+- **Marcadores**: panel con el índice del PDF para ir a cada apartado; se pueden crear, renombrar, ordenar y anidar.
+- **Marca de agua** de texto o imagen, con opacidad y giro, delante o detrás del contenido.
+- **Encabezado, pie y numeración**: número de página, «Página X de Y», fecha, nombre del archivo y numeración Bates.
+- **Ocultar datos**: tapa en negro y borra de verdad lo que hay debajo. Busca palabras y también DNI/NIE, correos,
+  teléfonos, cuentas IBAN y tarjetas para ocultarlos de una vez.
+- **Quitar información oculta**: metadatos, JavaScript, adjuntos, texto oculto, comentarios y vínculos.
+- **Sellos**: Aprobado, Recibido, Pagado, Confidencial… o uno propio, con la fecha.
+- **Vínculos** a otra página o a una web; con la mano se puede hacer clic en los vínculos del PDF.
+- **Medir** distancias en la página.
+- **Recortar páginas** (márgenes a mano o quitar los blancos automáticamente) y **color de fondo**.
+- **Comparar** dos PDF: se abren lado a lado con lo quitado en rojo y lo añadido en verde.
+- **Propiedades del documento** (título, autor…) y **archivos adjuntos**.
+- **Leer en voz alta** con las voces de Windows.
+- Arreglado: el texto escrito con PDFácil (Editar texto, OCR) perdía los guiones al copiarlo o buscarlo.
+
 ## 1.4.3
 - Arreglado: si se cerraba el programa justo mientras buscaba actualizaciones (los primeros segundos), Windows podía cerrarlo con un error.
 

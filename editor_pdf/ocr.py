@@ -4,7 +4,7 @@ import os
 
 import pymupdf as fitz
 
-from .document import free_fontname
+from .document import fix_tounicode, free_fontname
 
 try:
     from winrt.windows.globalization import Language
@@ -72,6 +72,7 @@ def ocr_page(page, engine):
     lin = fitz.Matrix(der.a, der.b, der.c, der.d, 0, 0)
     use_arial = os.path.exists(ARIAL)
     fkw = dict(fontname=free_fontname(page, "Earial"), fontfile=ARIAL) if use_arial else dict(fontname="helv")
+    before = {f[0] for f in page.get_fonts()}
     shape = page.new_shape()
     for text, x, y, w, h in words:
         rr = fitz.Rect(x / z, y / z, (x + w) / z, (y + h) / z)
@@ -82,4 +83,8 @@ def ocr_page(page, engine):
         shape.insert_text(o, text, fontsize=fs, render_mode=3,
                           morph=(o, fitz.Matrix(sx, 0, 0, 1, 0, 0) * lin), **fkw)
     shape.commit()
+    if use_arial:  # que los guiones y espacios se copien y busquen bien
+        for f in page.get_fonts():
+            if f[0] not in before:
+                fix_tounicode(page.parent, f[0], ARIAL)
     return len(words)
