@@ -27,7 +27,8 @@ El programa busca actualizaciones al iniciarse y, si hay una versión nueva, ofr
 - **Firma digital** con certificado (FNMT, DNIe) desde el almacén de Windows, con sello de tiempo
   y validación a largo plazo, y verificación de firmas.
 - **OCR** y **corrector ortográfico** con los motores de Windows (en español, sin instalar nada).
-- **Convertir:** PDF a imágenes o texto, imágenes a PDF y comprimir.
+- **Convertir:** PDF a Word (.docx), tablas del PDF a Excel (.xlsx), PDF a imágenes o texto, imágenes a PDF y
+  comprimir.
 - **Seguridad:** abrir PDF protegidos y poner o quitar contraseña.
 - Se puede elegir como programa predeterminado para los PDF (Ajustes > Archivos PDF).
 - Tema claro y oscuro:
@@ -39,7 +40,7 @@ Python 3.11 + PySide6 + PyMuPDF + pyHanko.
 
 ```
 py -3.11 -m venv .venv
-.venv\Scripts\pip install pyside6 pymupdf pyinstaller "pyhanko[image-support,opentype]" pyhanko-certvalidator ^
+.venv\Scripts\pip install pyside6 pymupdf python-docx openpyxl pyinstaller "pyhanko[image-support,opentype]" pyhanko-certvalidator ^
     fonttools comtypes truststore winrt-runtime winrt-Windows.Media.Ocr winrt-Windows.Graphics.Imaging ^
     winrt-Windows.Storage.Streams winrt-Windows.Globalization winrt-Windows.Foundation ^
     winrt-Windows.Foundation.Collections

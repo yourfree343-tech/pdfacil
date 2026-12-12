@@ -1,5 +1,12 @@
 # Novedades
 
+## 1.6.0
+- **PDF a Word (.docx)** (Convertir): el texto con su letra, tamaño, negrita, cursiva y color, los títulos como
+  títulos de Word, las tablas como tablas y las imágenes en su sitio. Se abre en Word, LibreOffice y Google Docs.
+- **Tablas del PDF a Excel (.xlsx)** (Convertir): cada tabla en una hoja, con los importes, porcentajes y euros
+  como números de verdad para poder sumar. Si una página no tiene tablas, sus líneas se reparten en columnas.
+- Si el PDF está escaneado, avisa de pasar antes el OCR para que haya texto que convertir.
+
 ## 1.5.0
 - **Marcadores**: panel con el índice del PDF para ir a cada apartado; se pueden crear, renombrar, ordenar y anidar.
 - **Marca de agua** de texto o imagen, con opacidad y giro, delante o detrás del contenido.

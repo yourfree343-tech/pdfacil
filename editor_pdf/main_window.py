@@ -497,6 +497,8 @@ class MainWindow(QMainWindow):
         m.addAction(self._act("Reconocer texto (OCR) en esta página", lambda: self.run_ocr(False)))
         m.addSeparator()
         m.addAction(self._act("PDF a imágenes…", self.export_images))
+        m.addAction(self._act("PDF a Word (.docx)…", lambda: self.export_office("docx")))
+        m.addAction(self._act("Tablas del PDF a Excel (.xlsx)…", lambda: self.export_office("xlsx")))
         m.addAction(self._act("PDF a texto (.txt)…", self.export_text))
         m.addAction(self._act("Imágenes a PDF…", self.new_from_images, None, False))
         m.addSeparator()
@@ -1512,6 +1514,57 @@ class MainWindow(QMainWindow):
         if path:
             self.pdf.export_text(path)
             self.statusBar().showMessage(f"Texto guardado en {path}", 6000)
+
+    def export_office(self, kind):
+        """PDF a Word o sus tablas a Excel (editor_pdf/office.py)."""
+        from . import office
+        base = os.path.splitext(self.pdf.name)[0]
+        if kind == "docx":
+            title, flt = "Guardar como Word", "Documento de Word (*.docx)"
+        else:
+            title, flt = "Guardar como Excel", "Libro de Excel (*.xlsx)"
+        path, _ = QFileDialog.getSaveFileName(self, title, os.path.join(self._last_dir(), f"{base}.{kind}"), flt)
+        if not path:
+            return
+        if not path.lower().endswith("." + kind):
+            path += "." + kind
+        prog = QProgressDialog("Convirtiendo…", "Cancelar", 0, self.pdf.doc.page_count, self)
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setMinimumDuration(400)
+
+        def step(i, n):
+            prog.setValue(i)
+            QApplication.processEvents()
+            return not prog.wasCanceled()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            if kind == "docx":
+                data = office.to_docx(self.pdf._bytes(), step)
+                msg = "Documento de Word guardado."
+            else:
+                data, n = office.to_xlsx(self.pdf._bytes(), step)
+                msg = (f"Libro de Excel guardado con {n} tabla{'s' if n != 1 else ''}." if n else
+                       "No se han encontrado tablas: el texto se ha repartido en columnas.")
+            tmp = path + ".guardando"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        except office.NoTextError as e:
+            QApplication.restoreOverrideCursor()
+            prog.close()
+            QMessageBox.information(self, APP, str(e))
+            return
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            prog.close()
+            QMessageBox.warning(self, APP, f"No se pudo convertir:\n{e}")
+            return
+        QApplication.restoreOverrideCursor()
+        prog.close()
+        if prog.wasCanceled():
+            self.statusBar().showMessage("Conversión cancelada: se ha guardado hasta la página donde se paró.", 6000)
+        if QMessageBox.question(self, APP, msg + "\n\n¿Quieres abrirlo ahora?") == QMessageBox.Yes:
+            os.startfile(path)
 
     def compress(self):
         d = CompressDialog(self)

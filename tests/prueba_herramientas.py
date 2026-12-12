@@ -348,6 +348,51 @@ check(chk.get_toc()[0][1] == "Capítulo uno" and chk[0].get_links(), "marcadores
 c0 = chk[0]
 check(any(a.type[0] == fitz.PDF_ANNOT_STAMP for a in c0.annots()), "sello tras guardar")
 
+# ---- 1.6: PDF a Word y a Excel
+from editor_pdf import office  # noqa: E402
+td = fitz.open()
+tp = td.new_page()
+tp.insert_text((72, 80), "Informe de ventas", fontsize=24, fontname="Earial", fontfile=ARIAL)
+tp.insert_text((72, 110), "Resumen del trimestre con los importes en euros.", fontsize=11, fontname="Earial",
+               fontfile=ARIAL)
+rows_ = [("Mes", "Importe", "IVA"), ("Enero", "1.234,56 €", "21 %"), ("Febrero", "987,00 €", "10 %")]
+x0s = [72, 222, 372, 522]
+for ri, row in enumerate(rows_):
+    y = 140 + ri * 24
+    for ci, txt in enumerate(row):
+        tp.draw_rect(fitz.Rect(x0s[ci], y, x0s[ci + 1], y + 24), color=(0, 0, 0), width=0.7)
+        tp.insert_text((x0s[ci] + 4, y + 16), txt, fontsize=11, fontname="Earial", fontfile=ARIAL)
+tdata = td.tobytes()
+from docx import Document as _Docx  # noqa: E402
+dx = _Docx(__import__("io").BytesIO(office.to_docx(tdata)))
+check(dx.paragraphs and dx.paragraphs[0].text == "Informe de ventas" and dx.paragraphs[0].style.name == "Heading 1",
+      "PDF a Word: título con estilo Título 1")
+check(any("Resumen del trimestre" in p.text for p in dx.paragraphs), "PDF a Word: texto del párrafo")
+check(len(dx.tables) == 1 and dx.tables[0].cell(1, 1).text == "1.234,56 €", "PDF a Word: tabla")
+import openpyxl  # noqa: E402
+xdata, ntab = office.to_xlsx(tdata)
+xs = openpyxl.load_workbook(__import__("io").BytesIO(xdata)).worksheets[0]
+check(ntab == 1 and xs["A1"].value == "Mes" and xs["B2"].value == 1234.56 and abs(xs["C3"].value - 0.10) < 1e-9
+      and "%" in xs["C3"].number_format, "PDF a Excel: tabla con números de verdad")
+blank = fitz.open()
+blank.new_page()
+try:
+    office.to_docx(blank.tobytes())
+    check(False, "PDF escaneado: avisa de pasar el OCR")
+except office.NoTextError:
+    check(True, "PDF escaneado: avisa de pasar el OCR")
+tsample = os.path.join(out, "tabla.pdf")
+td.save(tsample)
+win.open_path(tsample)
+MW.os.startfile = lambda p: None
+for kind in ("docx", "xlsx"):
+    dest = os.path.join(out, "convertido." + kind)
+    if os.path.exists(dest):
+        os.remove(dest)
+    MW.QFileDialog.getSaveFileName = staticmethod(lambda *a, dest=dest, **k: (dest, ""))
+    win.export_office(kind)
+    check(os.path.exists(dest) and os.path.getsize(dest) > 3000, f"convertir a .{kind} desde el menú")
+
 # ---- voz (no se reproduce nada)
 v = speech.get()
 check(v is not None and speech.voice_name(), f"voz de Windows: {speech.voice_name()}")

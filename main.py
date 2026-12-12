@@ -61,6 +61,17 @@ def main():
         except Exception as e:
             lines.append(f"Herramientas: ERROR {e!r}")
         try:
+            import io as _io
+            from docx import Document as _Docx
+            import openpyxl as _xl
+            from editor_pdf import office
+            dx = _Docx(_io.BytesIO(office.to_docx(d.tobytes())))
+            xb, _n = office.to_xlsx(d.tobytes())
+            ws = _xl.load_workbook(_io.BytesIO(xb)).worksheets[0]
+            lines.append(f"Word y Excel: párrafos={len(dx.paragraphs)} celdas={ws.max_row}x{ws.max_column}")
+        except Exception as e:
+            lines.append(f"Word y Excel: ERROR {e!r}")
+        try:
             from editor_pdf import speech
             lines.append(f"Voz: {speech.voice_name() or 'ERROR ' + str(speech.error())}")
         except Exception as e:

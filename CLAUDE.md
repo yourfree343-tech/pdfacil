@@ -38,6 +38,9 @@ Historial en `NOVEDADES.md`.
 - `pdftools.py`: operaciones sin interfaz (marca de agua, encabezado y pie, Bates, ocultar datos, limpieza, recortar,
   fondo, sellos, comparar, propiedades). `put_text` escribe en coordenadas de pantalla (sirve en páginas giradas).
 - `tool_dialogs.py` (sus diálogos), `bookmarks.py` (panel de marcadores) y `speech.py` (voz de Windows, SAPI por COM).
+- `office.py`: PDF a Word (python-docx) y tablas a Excel (openpyxl) con `find_tables` de PyMuPDF. El texto de
+  las celdas se lee por su recuadro (`get_text(clip=…)`): `Table.extract()` desordena las letras en PDF de Word.
+  «12,500» se lee como 12,5 (coma decimal) salvo que sea claramente inglés (1,234.56).
 - `ocr.py`: OCR de Windows (winrt) que añade una capa de texto invisible.
 - `wincert.py`: certificados del almacén de Windows y firma con CNG (ctypes). La clave no sale de Windows.
 - `signing.py`: firma PAdES (pyHanko) y verificación.
