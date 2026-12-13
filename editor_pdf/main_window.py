@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, __publisher__, __version__
 from . import settings_dialog as cfg
-from . import icons, ocr, pdftools, theme
+from . import icons, ocr, pdftools, theme, winprint
 from .bookmarks import BookmarkPanel
 from .dialogs import (
     ColorButton, CompressDialog, DigitalSignDialog, ExportImagesDialog, PasswordDialog, SignatureDialog, SplitDialog,
@@ -1596,7 +1596,34 @@ class MainWindow(QMainWindow):
 
     # ================================================================ imprimir y seguridad
     def print_doc(self):
-        """Vista previa propia: el diálogo moderno de Windows 11 no la dibuja en programas de escritorio."""
+        """Cuadro de impresión de Windows con la vista previa de las páginas (winprint)."""
+        doc = self.pdf.doc
+
+        class Pages:
+            @staticmethod
+            def count():
+                return doc.page_count
+
+            @staticmethod
+            def page(i, dpi):
+                pg = doc[i]
+                img = pixmap_to_qimage(pg.get_pixmap(dpi=max(36, int(dpi)), alpha=False)).copy()
+                return img, (pg.rect.width / 72, pg.rect.height / 72)
+
+        r = doc[0].rect
+        name = os.path.basename(self.pdf.path or "") or APP
+        try:
+            sent = winprint.print_pages(self, name, Pages(), landscape=r.width > r.height)
+        except winprint.Unsupported:
+            return self._print_qt()
+        except Exception as e:
+            QMessageBox.warning(self, APP, f"No se pudo imprimir:\n{e}")
+            return
+        if sent:
+            self.statusBar().showMessage("Enviado a la impresora.", 5000)
+
+    def _print_qt(self):
+        """Impresión de Qt (Windows sin el cuadro moderno)."""
         printer = QPrinter(QPrinter.HighResolution)
         printer.setDocName(os.path.basename(self.pdf.path or "") or APP)
         r = self.pdf.doc[0].rect
