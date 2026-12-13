@@ -1,5 +1,10 @@
 # Novedades
 
+## 1.6.1
+- **Vista previa al imprimir**: el cuadro de impresión de Windows 11 decía «Esta aplicación no admite la vista
+  previa de impresión». Ahora Imprimir muestra antes las páginas tal como saldrán; desde ahí se elige la
+  impresora, el papel y la orientación. Las páginas apaisadas se giran solas para aprovechar la hoja.
+
 ## 1.6.0
 - **PDF a Word (.docx)** (Convertir): el texto con su letra, tamaño, negrita, cursiva y color, los títulos como
   títulos de Word, las tablas como tablas y las imágenes en su sitio. Se abre en Word, LibreOffice y Google Docs.

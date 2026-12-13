@@ -3,8 +3,9 @@ import os
 
 import pymupdf as fitz
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QIntValidator, QKeySequence, QPainter
-from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QIntValidator, QKeySequence, QPageLayout, QPainter,
+                           QPaintEngine, QTransform)
+from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDockWidget, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
@@ -1595,42 +1596,63 @@ class MainWindow(QMainWindow):
 
     # ================================================================ imprimir y seguridad
     def print_doc(self):
+        """Vista previa propia: el diálogo moderno de Windows 11 no la dibuja en programas de escritorio."""
         printer = QPrinter(QPrinter.HighResolution)
+        printer.setDocName(os.path.basename(self.pdf.path or "") or APP)
+        r = self.pdf.doc[0].rect
+        printer.setPageOrientation(QPageLayout.Landscape if r.width > r.height else QPageLayout.Portrait)
+        dlg = QPrintPreviewDialog(printer, self)
+        dlg.setWindowTitle(f"{APP} - Vista previa de impresión")
+        dlg.resize(max(900, self.width() * 3 // 4), max(700, self.height() * 9 // 10))
+        dlg.paintRequested.connect(self._paint_pages)
+        dlg.exec()
+
+    def _paint_pages(self, printer):
         n = self.pdf.doc.page_count
-        dlg = QPrintDialog(printer, self)
-        dlg.setMinMax(1, n)
-        dlg.setFromTo(1, n)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        first, last = printer.fromPage(), printer.toPage()
-        if first == 0:
-            first, last = 1, n
         painter = QPainter()
         if not painter.begin(printer):
             QMessageBox.warning(self, APP, "No se pudo iniciar la impresión.")
             return
-        prog = QProgressDialog("Imprimiendo…", "Cancelar", 0, last - first + 1, self)
-        prog.setWindowModality(Qt.WindowModal)
-        for k, i in enumerate(range(first - 1, last)):
-            if prog.wasCanceled():
-                break
-            if k:
-                printer.newPage()
-            pix = self.pdf.doc[i].get_pixmap(dpi=300, alpha=False)
-            img = pixmap_to_qimage(pix)
-            area = painter.viewport()
-            size = img.size()
-            size.scale(area.size(), Qt.KeepAspectRatio)
-            painter.setViewport(area.x() + (area.width() - size.width()) // 2,
-                                area.y() + (area.height() - size.height()) // 2, size.width(), size.height())
-            painter.setWindow(img.rect())
-            painter.drawImage(0, 0, img)
-            painter.setViewport(area)
-            painter.setWindow(area)
-            prog.setValue(k + 1)
-            QApplication.processEvents()
-        painter.end()
-        prog.close()
+        # en la vista previa basta poca resolución; en la impresora, 300 ppp
+        preview = painter.paintEngine().type() == QPaintEngine.Picture
+        first, last = printer.fromPage(), printer.toPage()
+        if preview or first == 0:
+            first, last = 1, n
+        last = min(last, n)
+        prog = None
+        if not preview:
+            prog = QProgressDialog("Imprimiendo…", "Cancelar", 0, last - first + 1, self)
+            prog.setWindowModality(Qt.WindowModal)
+        else:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for k, i in enumerate(range(first - 1, last)):
+                if prog and prog.wasCanceled():
+                    break
+                if k:
+                    printer.newPage()
+                img = pixmap_to_qimage(self.pdf.doc[i].get_pixmap(dpi=100 if preview else 300, alpha=False))
+                area = painter.viewport()
+                # gira la página si no encaja con la orientación del papel
+                if (img.width() > img.height()) != (area.width() > area.height()) and img.width() != img.height():
+                    img = img.transformed(QTransform().rotate(90))
+                size = img.size()
+                size.scale(area.size(), Qt.KeepAspectRatio)
+                painter.setViewport(area.x() + (area.width() - size.width()) // 2,
+                                    area.y() + (area.height() - size.height()) // 2, size.width(), size.height())
+                painter.setWindow(img.rect())
+                painter.drawImage(0, 0, img)
+                painter.setViewport(area)
+                painter.setWindow(area)
+                if prog:
+                    prog.setValue(k + 1)
+                QApplication.processEvents()
+        finally:
+            painter.end()
+            if prog:
+                prog.close()
+            else:
+                QApplication.restoreOverrideCursor()
 
     def protect(self):
         d = PasswordDialog(self)
